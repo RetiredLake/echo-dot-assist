@@ -20,7 +20,8 @@ name: build
 
 on:
   push:
-    branches: [main, release]
+    # spotify-biscuit: this fork's Spotify branch, built and tested on every push; only main and release publish
+    branches: [main, release, spotify-biscuit]
   pull_request:
   workflow_dispatch:
 
