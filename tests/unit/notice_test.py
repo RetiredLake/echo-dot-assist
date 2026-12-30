@@ -33,6 +33,12 @@ def read(path):
 source = read("NOTICE")
 included = re.findall(r"^Full text: (\S+)$", source, re.M)
 ok(len(included) >= 4, "NOTICE names the licence files it takes whole (%d)" % len(included))
+in_part, part = [], "Every model"
+for line, under in zip(source.split("\n"), source.split("\n")[1:] + [""]):
+    if line.strip() and under == "=" * len(line):
+        part = line
+    elif re.match(r"^Full text: \S+$", line):
+        in_part.append((part, line.split(": ", 1)[1]))
 models = sorted(d for d in os.listdir(os.path.join(TOP, "devices")) if os.path.isfile(os.path.join(TOP, "devices", d, "device.conf")))
 radio = [m for m in models if re.search(r"^RADIO_RCP=\S", read("devices/%s/device.conf" % m), re.M)]
 ok(radio == ["laser"], "the models with the radio programs: %s" % radio)
@@ -40,7 +46,9 @@ qorvo = "    Copyright (c) 2017-2021, Qorvo Inc.\n"
 for m in models:
     rc, out, err = notice(m)
     good = rc == 0 and not re.search(r"^Full text:", out, re.M) and out.startswith("Notices\n=======\n")
-    good = good and all(read(p).rstrip("\n") in out for p in included) and "\nEvery model\n===========\n" in out
+    # a part names its models in its heading ("Spotify (biscuit, donut)"): its files are only for those
+    named = [p for h, p in in_part if h == "Every model" or m in re.findall(r"[a-z0-9]+", h[h.rfind("("):])]
+    good = good and all((read(p).rstrip("\n") in out) == (p in named) for p in included) and "\nEvery model\n===========\n" in out
     ok(good, "%s: made, every file it names in it whole%s" % (m, "" if rc == 0 else ": " + err.strip()))
     ok((qorvo in out) == (m in radio) and ("gprcp" in out) == (m in radio),
        "%s: the radio programs' part %s" % (m, "in it" if m in radio else "left out"))
