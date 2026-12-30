@@ -872,6 +872,49 @@ wifi_awake() {
     awake_said=$r
 }
 
+# Spotify Soloist (src/soloist/README.md: Spotify's own Connect client, which hassmic runs where the build brings its
+# runtime, libpulse.so.0 next to it) is a glibc program: glibc's resolver reads /etc/resolv.conf, which Android has
+# none of (bionic asks netd), and Soloist's curl /etc/ssl/certs/ca-certificates.crt.  /etc is /system/etc: two links
+# there, made once on the system partition, into root's /data/local/hassmic/run/, which this keeps up to date: the DNS
+# server DHCP gave, at every satellite start and new address; the certificates of the running build.  And the CPU
+# executes the CP15 barriers of Soloist's ARMv6-compatible build itself: the kernel's emulation (1, the default for
+# 32-bit programs on an arm64 kernel) traps each, and Soloist spun for minutes in it (2026-11-19, Echo Dot 3).
+SOLRUN=/data/local/hassmic/run
+soloist_prep() {
+    [ -f $D/libpulse.so.0 ] || return 0
+    [ -w /proc/sys/abi/cp15_barrier ] && echo 2 > /proc/sys/abi/cp15_barrier
+    mkdir -p $SOLRUN; chmod 755 $SOLRUN
+    local dns; dns=$(getprop net.dns1); [ -n "$dns" ] || dns=$(getprop dhcp.$WLAN.dns1)
+    if [ -n "$dns" ] && [ "$(cat $SOLRUN/resolv.conf 2>/dev/null)" != "nameserver $dns" ]; then
+        echo "nameserver $dns" > $SOLRUN/resolv.conf.new && chmod 644 $SOLRUN/resolv.conf.new && mv $SOLRUN/resolv.conf.new $SOLRUN/resolv.conf
+        echo "soloist: DNS $dns for glibc"
+    fi
+    cmp -s $D/ca-certificates.crt $SOLRUN/ca-certificates.crt ||
+        { cp $D/ca-certificates.crt $SOLRUN/ca.new && chmod 644 $SOLRUN/ca.new && mv $SOLRUN/ca.new $SOLRUN/ca-certificates.crt; }
+    # Soloist's Spotify device id comes from /etc/machine-id (else /var/lib/dbus/machine-id), which no Echo has: without
+    # it two Echos were one speaker to the app (the Dot 2 listed under the Dot 3's name, its connections failing).
+    # One per Echo from its Wi-Fi MAC, the same across updates and resets
+    local mac mid; mac=$(cat /sys/class/net/$WLAN/address 2>/dev/null)
+    if [ -n "$mac" ]; then
+        mid=$(echo "hassmic soloist $mac" | md5sum 2>/dev/null); mid=${mid%% *}
+        # no md5sum (toybox without it): the MAC's own digits, padded to machine-id's 32
+        case "$mid" in ????????????????????????????????) ;; *) mid=$(echo "$mac" | tr -d ':'); mid="${mid}00000000000000000000"; mid=${mid%????????}; mid="68617373${mid}" ;; esac
+        [ "$(cat $SOLRUN/machine-id 2>/dev/null)" = "$mid" ] ||
+            { echo "$mid" > $SOLRUN/machine-id.new && chmod 644 $SOLRUN/machine-id.new && mv $SOLRUN/machine-id.new $SOLRUN/machine-id; echo "soloist: machine id from the Wi-Fi MAC"; }
+    fi
+    [ "$(readlink /system/etc/resolv.conf)" = $SOLRUN/resolv.conf ] && [ "$(readlink /system/etc/ssl/certs/ca-certificates.crt)" = $SOLRUN/ca-certificates.crt ] &&
+        [ "$(readlink /system/etc/machine-id)" = $SOLRUN/machine-id ] && return 0
+    $D/otatool remount rw /system/etc || { echo "soloist: cannot remount /system for /etc's links"; return 0; }
+    mkdir -p /system/etc/ssl/certs && chmod 755 /system/etc/ssl /system/etc/ssl/certs
+    rm -f /system/etc/resolv.conf /system/etc/ssl/certs/ca-certificates.crt /system/etc/machine-id
+    ln -s $SOLRUN/resolv.conf /system/etc/resolv.conf; ln -s $SOLRUN/ca-certificates.crt /system/etc/ssl/certs/ca-certificates.crt
+    ln -s $SOLRUN/machine-id /system/etc/machine-id
+    chcon -h u:object_r:system_file:s0 /system/etc/resolv.conf /system/etc/ssl/certs/ca-certificates.crt /system/etc/machine-id 2>/dev/null
+    chcon u:object_r:system_file:s0 /system/etc/ssl /system/etc/ssl/certs 2>/dev/null
+    sync; $D/otatool remount ro /system/etc
+    echo "soloist: /etc/resolv.conf, /etc/ssl/certs/ca-certificates.crt and /etc/machine-id link to $SOLRUN"
+}
+
 # While the settings page switches networks or sets the address (wifi.sh holds its lock), the link is that script's
 # business: no wifisvc.
 # Whenever the address changes, wifi.sh writes down which network the Echo is on, for the page: wpa_supplicant can also
@@ -890,7 +933,7 @@ netwatch() {
         fi
         if a=$(ifconfig $WLAN 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p'); [ -n "$a" ]; then
             miss=0 nodhcp=0
-            [ "$a" = "$addr" ] || { addr=$a; [ -f $D/wifi.sh ] && sh $D/wifi.sh status; }
+            [ "$a" = "$addr" ] || { addr=$a; [ -f $D/wifi.sh ] && sh $D/wifi.sh status; soloist_prep; }
             kmod
             wifi_awake
             [ -n "$WIFI_SERVICE" ] && [ "$(getprop init.svc.$WIFI_SERVICE)" = running ] && [ ! -d $WIFI/lock ] && { sleep 5; stop $WIFI_SERVICE; echo "netwatch: link up, $WIFI_SERVICE stopped"; }
@@ -1109,7 +1152,7 @@ ota_watch() {
                 fi
                 for f in $st/* $st/.[!.]*; do [ -e "$f" ] || [ -L "$f" ] && rm -rf "$f"; done
                 rm -f $PAGE_PUB                     # (the settings page's Sources: gone with state/sources)
-                rm -f /data/misc/avahi/services/hassmic.service /data/misc/avahi/services/hassmic-plugin-*.service   # (plugins' announcements: plugin.c)
+                rm -f /data/misc/avahi/services/hassmic.service /data/misc/avahi/services/hassmic-spotify.service /data/misc/avahi/services/hassmic-plugin-*.service   # (plugins' announcements: plugin.c)
                 [ -z "$RADIO_RCP" ] || : > $RADIO_FORGET          # radio_watch stops the radio and forgets its network
                 start hassmic
                 say "== factory reset done, the satellite starts again"
@@ -1751,6 +1794,7 @@ satellite)
         display_frame
         ledc_ours && [ -z "$(pidof ledcontroller-hm)" ] && { echo "light ring: ledcontroller with libhmled.so"; ledc_start missing; }
         sh $D/alexa-off.sh; quiet
+        soloist_prep
         # Android models: with the screen off Android lets the SoC suspend once no wake lock is held (autosleep), and the
         # satellite must keep listening: a kernel wake lock of root's, for as long as the satellite runs
         [ -n "$WAKE_LOCK" ] && echo "$WAKE_LOCK" > /sys/power/wake_lock

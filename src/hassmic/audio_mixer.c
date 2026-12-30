@@ -128,7 +128,8 @@ int play_queued_ms(void) { return play && play_per_s ? (int)((long long)MixerGet
  * see, an output that drains at a rate of its own or stalls, shows there. */
 struct stream { MixerHandle h; unsigned bps; long long t0, written; atomic_int *gain; float g; int steer; struct mixsteer ms; const char *name; };   /* g: the glide's now */
 static struct stream music = { .gain = &music_q16, .steer = 1, .name = "music" }, bt = { .gain = &music_q16, .steer = 1, .name = "Bluetooth speaker" },
-                     voip = { .gain = &call_q16, .name = "Voip" }, plug = { .gain = &music_q16, .steer = 1, .name = "plugin music" };
+                     voip = { .gain = &call_q16, .name = "Voip" }, plug = { .gain = &music_q16, .steer = 1, .name = "plugin music" },
+                     spot = { .gain = &music_q16, .steer = 1, .name = "Spotify" };
 
 static long long raw_us(void)
 {
@@ -195,6 +196,10 @@ void      music_close(void) { s_close(&music); }
 long long music_prime_us(void) { return 0; }                /* the queue is a model at playback speed: no burst */
 long long music_steered_us(void) { return music.h && music.ms.locked > 0 ? music.ms.shift : MUSIC_UNSTEERED; }
 long long music_ahead_us(void) { return music_queued_us(); }
+int       spot_open(unsigned rate, unsigned channels) { return s_open(&spot, rate, channels, MIXER_PLAY_MUSIC); }
+long long spot_queued_us(void) { return s_queued_us(&spot); }
+int       spot_write(const void *data, size_t len) { return s_write(&spot, data, len); }
+void      spot_close(void) { s_close(&spot); }
 int       bt_open(unsigned rate, unsigned channels) { return s_open(&bt, rate, channels, MIXER_PLAY_MUSIC); }
 /* a music plugin's (plugin.c): a third stream of the music type, as the phone's beside Sendspin's.  Untried on a Dot */
 int       plug_open(unsigned rate, unsigned channels) { return s_open(&plug, rate, channels, MIXER_PLAY_MUSIC); }

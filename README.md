@@ -60,6 +60,7 @@ with a clock (36EBT3) is another model, and not supported. Every other Echo, and
 | Drop In between Echos                   | ✅ through Amazon              | ✅ [on your network](https://github.com/Gamer92000/echo-dot-assist/wiki/Drop-In)           |
 | Hands-free for your phone's calls       | –                              | ✅ [over Bluetooth](https://github.com/Gamer92000/echo-dot-assist/wiki/Phone-calls) |
 | Multiroom music                         | Amazon speaker groups          | [Music Assistant](https://github.com/Gamer92000/echo-dot-assist/wiki/Music-and-volume) (Sendspin)     |
+| Spotify Connect, "Play Queen on Spotify" | ✅                        | ✅ [Echo Dot 2 and Dot 3](docs/SPOTIFY.md) (Premium) |
 | Bluetooth speaker for your phone        | SBC                            | SBC, AAC, aptX, aptX HD                               |
 | Plays on a Bluetooth speaker            | ✅                             | ✅                                                    |
 | Bluetooth proxy for Home Assistant      | –                              | ✅                                                    |

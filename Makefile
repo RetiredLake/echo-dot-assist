@@ -167,7 +167,46 @@ BIN := $(OUT)/hassmic $(OUT)/runas $(OUT)/plugrun $(OUT)/otatool $(if $(filter %
        $(if $(filter libpryon.so,$(LIBS)),$(OUT)/pryon_test $(OUT)/aed_test $(OUT)/whisper_test)
 
 .DEFAULT_GOAL := all
-all: $(BIN) $(if $(THREAD),$(OUT)/rcpbridge $(OUT)/otbr-agent $(OUT)/otbr-agent-csl $(OUT)/ot-ctl $(OUT)/zigbeed $(OUT)/gprcp)
+
+# Spotify Soloist's runtime where device.mk has SOLOIST (src/soloist/README.md): Soloist's arm32 build is a glibc
+# program that dlopens PulseAudio.  glibc 2.39 from Ubuntu's armhf cross packages (LGPL; Soloist asks for 2.38), the
+# libpulse.so.0 of src/soloist/hmpulse.c built with that toolchain against PulseAudio's headers, and Ubuntu's CA
+# bundle.  Flat beside hassmic (the bundle has no folders): glibc's names (libc.so.6, ld-linux-armhf.so.3) are not
+# bionic's.  Needs: gcc-arm-linux-gnueabihf libc6-armhf-cross libatomic1-armhf-cross libgcc-s1-armhf-cross libpulse-dev
+GLIBC_ARMHF := /usr/arm-linux-gnueabihf/lib
+GLIBC_LIBS  := ld-linux-armhf.so.3 libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1 libresolv.so.2 libatomic.so.1 libgcc_s.so.1
+SOLOIST_RT  := $(OUT)/libpulse.so.0 $(addprefix $(OUT)/,$(GLIBC_LIBS)) $(OUT)/ca-certificates.crt
+$(OUT)/libpulse.so.0: src/soloist/hmpulse.c
+	@mkdir -p $(OUT) build/soloist/inc
+	@[ -f /usr/include/pulse/pulseaudio.h ] && command -v arm-linux-gnueabihf-gcc > /dev/null || { echo "Soloist's runtime needs: sudo apt install gcc-arm-linux-gnueabihf libc6-armhf-cross libatomic1-armhf-cross libgcc-s1-armhf-cross libpulse-dev" >&2; exit 1; }
+	cp -r /usr/include/pulse build/soloist/inc/
+	arm-linux-gnueabihf-gcc -O2 -Wall -Wextra -fPIC -shared -fvisibility=hidden -Ibuild/soloist/inc -Wl,-soname,libpulse.so.0 \
+	    -Wl,--build-id=none -ffile-prefix-map=$(CURDIR)=/src src/soloist/hmpulse.c -o $@ -lpthread -ldl -lm
+$(addprefix $(OUT)/,$(GLIBC_LIBS)): $(OUT)/%: $(GLIBC_ARMHF)/%
+	@mkdir -p $(OUT)
+	cp -L $< $@
+$(OUT)/ca-certificates.crt: /etc/ssl/certs/ca-certificates.crt
+	@mkdir -p $(OUT)
+	cp -L $< $@
+all: $(BIN) $(if $(THREAD),$(OUT)/rcpbridge $(OUT)/otbr-agent $(OUT)/otbr-agent-csl $(OUT)/ot-ctl $(OUT)/zigbeed $(OUT)/gprcp) $(if $(SPOTIFY),$(OUT)/hassmic-spotify) $(if $(SOLOIST),$(SOLOIST_RT))
+
+# Spotify Connect's speaker (src/spotify/, spotify.c) where device.mk names a Rust target (SPOTIFY): cargo with the
+# NDK's clang as linker for the same API level as hassmic, Rust as src/spotify/rust-toolchain.toml pins it.  The same
+# bytes on every machine and for every commit that leaves src/spotify/ alone (scripts/content-id.sh: no beta for a doc
+# change): paths remapped, librespot's build id and date fixed (SOURCE_DATE_EPOCH 0, vergen's idempotent output), no
+# build id note.  It needs no stock library, only the firmware's libc, libm and libdl, so STUBS changes nothing.
+NDKBIN     := $(NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
+CARGO_HOME ?= $(HOME)/.cargo
+RUST_t     := $(subst -,_,$(SPOTIFY))
+RUST_T     := $(shell echo '$(RUST_t)' | tr '[:lower:]' '[:upper:]')
+SPOTIFY_SRC := src/spotify/Cargo.toml src/spotify/Cargo.lock src/spotify/rust-toolchain.toml $(wildcard src/spotify/src/*.rs)
+$(OUT)/hassmic-spotify: $(SPOTIFY_SRC)
+	@mkdir -p $(OUT)
+	cd src/spotify && env SOURCE_DATE_EPOCH=0 VERGEN_IDEMPOTENT=1 \
+	    CARGO_TARGET_$(RUST_T)_LINKER=$(CC) CC_$(RUST_t)=$(CC) AR_$(RUST_t)=$(NDKBIN)/llvm-ar \
+	    CARGO_TARGET_$(RUST_T)_RUSTFLAGS="--remap-path-prefix=$(CARGO_HOME)=/cargo --remap-path-prefix=$(CURDIR)=/src -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--build-id=none" \
+	    cargo build -q --locked --release --target $(SPOTIFY) --target-dir $(CURDIR)/build/cargo
+	cp build/cargo/$(SPOTIFY)/release/hassmic-spotify $@
 
 # Kernel module for Wi-Fi motion: the Wi-Fi driver's frame levels (device.mk: KMOD, e.g. hassmic_rcpi; src/kmod/).
 # Built against kernel.org's sources of the Echo's kernel version with its own config, by the compiler Amazon built that
@@ -423,7 +462,7 @@ $(OUT)/libmbedtls.a: $(patsubst $(MBEDTLS_DIR)/library/%.c,$(OUT)/mbedtls/%.o,$(
 build/libmbedtls-host.a: $(patsubst $(MBEDTLS_DIR)/library/%.c,build/mbedtls-host/%.o,$(MBEDTLS_C))
 	rm -f $@; ar rcsD $@ $^
 HASSMIC := src/hassmic/main.c src/hassmic/wyoming.c src/hassmic/proto_wyoming.c src/hassmic/proto_esphome.c src/hassmic/buttons.c $(RING) $(SCREEN) $(CLOCK_DISPLAY) src/hassmic/ringdesign.c src/hassmic/ringlive.c src/hassmic/musiclight.c src/hassmic/ledq.c \
-           src/hassmic/sendspin.c src/hassmic/mass.c src/hassmic/json.c src/hassmic/arb.c src/hassmic/dropin.c src/hassmic/call.c src/hassmic/duck.c src/hassmic/ringstop.c src/hassmic/ble.c src/hassmic/ble_crypto.c src/hassmic/a2dp.c src/hassmic/a2dp_codecs.c src/hassmic/hfp.c src/hassmic/scoaudio.c src/hassmic/cvsd.c src/hassmic/msbc.c src/hassmic/sbc.c src/hassmic/btout.c src/hassmic/ota.c src/hassmic/update.c src/hassmic/sources.c src/hassmic/tls.c src/hassmic/http.c src/hassmic/https.c src/hassmic/adbwifi.c src/hassmic/radio.c src/hassmic/wifi.c src/hassmic/netaddr.c src/hassmic/improv.c src/hassmic/wifimotion.c src/hassmic/wifirssi.c src/hassmic/ultrasound.c src/hassmic/ambtemp.c src/hassmic/jack.c src/hassmic/spkgain.c src/hassmic/ws.c src/hassmic/net.c src/hassmic/noise.c src/hassmic/hash.c src/hassmic/sounds.c src/hassmic/soundpack.c src/hassmic/wakeclip.c src/hassmic/micgain.c src/hassmic/micend.c src/hassmic/wakeauto.c src/hassmic/afemeta.c src/hassmic/wordtail.c src/hassmic/scorebias.c src/hassmic/stopcheck.c src/hassmic/wakealign.c src/hassmic/micdenoise.c src/hassmic/earsup.c src/hassmic/settings.c src/hassmic/web.c src/hassmic/artifacts.c src/hassmic/dha.c src/hassmic/afe_parcel.c src/hassmic/davs.c src/hassmic/diag.c src/hassmic/clock.c src/hassmic/sntp.c src/hassmic/tz.c src/hassmic/apcountry.c src/hassmic/geo.c build/geo_data.c src/hassmic/statefile.c src/hassmic/volcurve.c src/hassmic/resample.c build/web_assets.c \
+           src/hassmic/sendspin.c src/hassmic/spotify.c src/hassmic/spotcmd.c src/hassmic/mass.c src/hassmic/json.c src/hassmic/arb.c src/hassmic/dropin.c src/hassmic/call.c src/hassmic/duck.c src/hassmic/ringstop.c src/hassmic/ble.c src/hassmic/ble_crypto.c src/hassmic/a2dp.c src/hassmic/a2dp_codecs.c src/hassmic/hfp.c src/hassmic/scoaudio.c src/hassmic/cvsd.c src/hassmic/msbc.c src/hassmic/sbc.c src/hassmic/btout.c src/hassmic/ota.c src/hassmic/update.c src/hassmic/sources.c src/hassmic/tls.c src/hassmic/http.c src/hassmic/https.c src/hassmic/adbwifi.c src/hassmic/radio.c src/hassmic/wifi.c src/hassmic/netaddr.c src/hassmic/improv.c src/hassmic/wifimotion.c src/hassmic/wifirssi.c src/hassmic/ultrasound.c src/hassmic/ambtemp.c src/hassmic/jack.c src/hassmic/spkgain.c src/hassmic/ws.c src/hassmic/net.c src/hassmic/noise.c src/hassmic/hash.c src/hassmic/sounds.c src/hassmic/soundpack.c src/hassmic/wakeclip.c src/hassmic/micgain.c src/hassmic/micend.c src/hassmic/wakeauto.c src/hassmic/afemeta.c src/hassmic/wordtail.c src/hassmic/scorebias.c src/hassmic/stopcheck.c src/hassmic/wakealign.c src/hassmic/micdenoise.c src/hassmic/earsup.c src/hassmic/settings.c src/hassmic/web.c src/hassmic/artifacts.c src/hassmic/dha.c src/hassmic/afe_parcel.c src/hassmic/davs.c src/hassmic/diag.c src/hassmic/clock.c src/hassmic/sntp.c src/hassmic/tz.c src/hassmic/apcountry.c src/hassmic/geo.c build/geo_data.c src/hassmic/statefile.c src/hassmic/volcurve.c src/hassmic/resample.c build/web_assets.c \
            src/hassmic/media_ca.c \
            src/hassmic/wake.c src/hassmic/wake_mww.c src/hassmic/mww_features.c src/hassmic/mww_model.c src/hassmic/mww_store.c \
            src/hassmic/plugin.c src/hassmic/plugin_store.c src/hassmic/plugin_fetch.c src/hassmic/plugin_index.c src/hassmic/plugin_net.c src/hassmic/logread.c \
@@ -521,7 +560,7 @@ build/clockstep.so: tests/clockstep.c
 
 # What tests/run.py needs built (CI's test job builds exactly this: a stand-in plugin left out of a list of its own
 # there failed five tests on the runner only, where a PC had it from an earlier make host)
-HOST_TESTS := build/hassmic-host build/hassmic-host-screen build/hassmic-host-clock build/otatool-host build/plugrun-host build/rcpbridge-host build/zigbeed-host build/testwake build/testnet build/testmusic build/testcall build/testreq build/testbutton build/testlisten build/testptp build/clockstep.so
+HOST_TESTS := build/hassmic-host build/hassmic-host-screen build/hassmic-host-clock build/otatool-host build/plugrun-host build/rcpbridge-host build/zigbeed-host build/testwake build/testnet build/testmusic build/testcall build/testreq build/testbutton build/testlisten build/testptp build/clockstep.so build/hassmic-spotify-host
 host-tests: $(HOST_TESTS)
 host: $(HOST_TESTS) $(OUT)/hassmic-qemu
 
@@ -534,8 +573,25 @@ UNIT := $(MBEDTLS_INC) src/hassmic/hash.c src/hassmic/ws.c src/hassmic/tls.c src
 UNIT_TESTS := hash http ws noise ble_crypto micgain micend wakeauto afemeta wordtail scorebias stopcheck wakealign wifimotion wifirssi ultrasound ambtemp jack settings_index spkgain tz apcountry geo statefile ledq micdenoise earsup dha_jwt a2dp_codecs cvsd msbc scoaudio \
 	sbc web_crypto web_tar web_soundpack web_matrix web_loudness ring_pack mww blueprint_dropin buttons buttons_privacy buttons_grab afe_parcel lux ring_band ringlive ringviz sounds wifictl ringbar volcurve band_map setup_wipe setup_fixed setup_space firmware kiosk backlight avahi hasslink stockreset ledc display alexaoff trial \
 	screen ui touch json pb uninstall_boot sysinstall_aligners resample mixsteer tsguard playclose fork_release plugrun plugmsg hmplugin plugin_store plugin_broker plugin_index logread ha_names call dropin web_browse web_rows web_wall web_contrast netio \
-	zb_crypto notice triage esphome_version wiki web_peer_labels
+	zb_crypto notice triage esphome_version wiki web_peer_labels spotcmd spotify_rs hmpulse
 unit: $(addprefix unit-,$(UNIT_TESTS))
+# Spotify: the spoken commands (spotcmd.c), and the speaker's own tests (zeroconf's crypto, picking a search result) on the PC
+unit-spotcmd:
+	@mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/hassmic tests/unit/spotcmd_test.c src/hassmic/spotcmd.c -o build/spotcmd_test && build/spotcmd_test
+# Soloist's libpulse (src/soloist/hmpulse.c) as Soloist uses it, built for the PC against PulseAudio's headers
+unit-hmpulse:
+	@mkdir -p build/soloist/inc
+	cp -r /usr/include/pulse build/soloist/inc/
+	cc -O2 -Wall -Wextra -fPIC -shared -fvisibility=hidden -Ibuild/soloist/inc src/soloist/hmpulse.c -o build/soloist/libhmpulse-host.so -lpthread -ldl -lm
+	cc -O2 -Wall -Ibuild/soloist/inc tests/unit/hmpulse_test.c build/soloist/libhmpulse-host.so -Wl,-rpath,$(CURDIR)/build/soloist -lm -o build/hmpulse_test && build/hmpulse_test
+unit-spotify_rs:
+	cd src/spotify && cargo test -q --locked --target-dir $(CURDIR)/build/cargo-host
+# the speaker for the PC: tests/fake_ha_spotify.py starts it for what needs no Spotify account (zeroconf's getInfo, a
+# command without a login, ending with its stdin)
+build/hassmic-spotify-host: $(SPOTIFY_SRC)
+	cd src/spotify && cargo build -q --locked --release --target-dir $(CURDIR)/build/cargo-host
+	cp build/cargo-host/release/hassmic-spotify $@
 UNIT_TESTS += setup_firebreak
 unit: unit-setup_firebreak
 unit-list:                              # CI splits make unit by these

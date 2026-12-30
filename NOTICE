@@ -121,6 +121,36 @@ The wake word aligners' licence
 Full text: wakealign/README.md
 
 
+Spotify (biscuit, donut)
+========================
+
+hassmic-spotify
+---------------
+
+The Spotify speaker (src/spotify/), a Rust program that links librespot 0.8.0
+(MIT, Copyright (c) 2015 Paul Lietar; librespot-core changed as
+src/third_party/librespot-core/README.md says) and the crates its Cargo.lock
+names, each under its own licence (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0,
+MPL-2.0 and the like). Spotify's own Soloist is not in the bundle: the Echo
+downloads it from Spotify.
+
+Full text: src/third_party/librespot-core/README.md
+
+The GNU C Library and GCC's libraries
+-------------------------------------
+
+ld-linux-armhf.so.3, libc.so.6, libm.so.6, libpthread.so.0, libdl.so.2,
+librt.so.1 and libresolv.so.2 are Ubuntu's build of the GNU C Library
+(LGPL-2.1-or-later, its text under "GNU Lesser General Public License"),
+unchanged, from the package libc6-armhf-cross; libatomic.so.1 and libgcc_s.so.1
+are GCC's (GPL-3.0 with the GCC Runtime Library Exception), from
+libatomic1-armhf-cross and libgcc-s1-armhf-cross. Their sources are Ubuntu's
+source packages cross-toolchain-base, glibc and gcc of the release they were
+built on. libpulse.so.0 is this project's own (src/soloist/hmpulse.c), and
+ca-certificates.crt is Mozilla's list of authorities as Ubuntu packages it
+(MPL-2.0).
+
+
 The Echo Shows (checkers, cronos, crown, athena)
 ================================================
 

@@ -322,7 +322,7 @@ struct music_source {
     void (*volume_changed)(int percent);
     void (*unyield)(void);
 };
-#define MUSIC_SOURCES 14              /* Sendspin, Bluetooth, the PC's stand-in (HASSMIC_FAKE_SOURCE), plugin.c's LANES
+#define MUSIC_SOURCES 15              /* Sendspin, Bluetooth, Spotify (spotify.c), the PC's stand-in (HASSMIC_FAKE_SOURCE), plugin.c's LANES
                                          * (a lane for each plugin that may run and two more), one spare */
 /* a source joins the table (before it plays): its number, -1 when the table is full.  Never left: a source that goes
  * away says through its own functions that nothing plays */
@@ -335,6 +335,7 @@ void   core_music(int source, int on);                      /* source N's stream
 void   core_plugin_entity(unsigned key, const char *type);
 void   core_plugin_entities_changed(void);
 void   core_plugin_music_changed(void);
+void   core_error_sound(void);                              /* a falling two-tone: a spoken command refused (spotify.c); any thread, lock or not */
 void   core_bt_device(const char *name, int on);            /* a Bluetooth speaker source connected / went (not the lock) */
 void   core_bt_pairing(int on);                             /* the Bluetooth speaker's pairing window opened / closed (not the lock) */
 /* Calls (call.h: Drop In's and a plugin's, one at a time by call.c's claim), not the lock.  core_call: the call WHO

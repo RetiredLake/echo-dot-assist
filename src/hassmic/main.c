@@ -85,6 +85,7 @@
 #include "plugin_index.h"
 #include "plugin_store.h"
 #include "sendspin.h"
+#include "spotify.h"
 #include "sounds.h"
 #include "sound.h"
 #include "whisper.h"
@@ -3612,6 +3613,15 @@ int core_transcript(const char *text)
         }
     }
     int hit = said(w, stops, sizeof stops / sizeof *stops);
+    /* "Spiel Spotify", "Spiel Queen auf Spotify": the speaker's (spotify.c, spotcmd.c), not the agent's; the music is
+     * the answer.  Not during a ring: any request may be the one that stops it (timer_stop_any) */
+    if (!hit && !atomic_load(&alarm_on) && spotify_command(text, kw)) {
+        atomic_fetch_add(&stopchk_gen, 1);                  /* the keyword's check, if one runs, has nothing left to do */
+        req_ending(PLUGIN_REQEND_CANCELLED);
+        if (connected && proto->cancel) { barge_in = 0; atomic_store(&streaming, 0); proto->cancel(); quiet_abort = 1; }
+        core_pipeline_finish();
+        return 1;
+    }
     if (atomic_load(&alarm_on)) {
         if (!hit && !(timer_stop_any && w[0])) return 0;
         core_alarm_stop(hit ? "said stop" : "a request during the ring");
@@ -3845,10 +3855,13 @@ static int chime_go(void)
  * same blip standing in for the wake and touch sounds keeps 6000 */
 #define BEEP_PEAK 9850
 
+static atomic_int error_pending;
+void core_error_sound(void) { atomic_store(&error_pending, 1); }
+
 static void *earcon_thread(void *arg)
 {
     enum { RATE = 48000, N = RATE * 12 / 100 };
-    static short tone[N], beep[N];
+    static short tone[N], beep[N], err[2 * N];
     static const char *const snd_names[SND_COUNT] = { "wake", "touch", "mics off", "mics on", "volume", "bluetooth connected",
                                                                 "bluetooth disconnected", "identify", "drop in", "call connected",
                                                                 "call ended", "incoming call", "outgoing call", "timer", "alarm",
@@ -3858,6 +3871,10 @@ static void *earcon_thread(void *arg)
         double f = i < N / 2 ? 880.0 : 1320.0, env = fmin(1.0, fmin(i, N - i) / (RATE * 0.01));
         tone[i] = (short)(6000 * env * sin(2 * M_PI * f * i / RATE));
         beep[i] = (short)(BEEP_PEAK * env * sin(2 * M_PI * f * i / RATE));
+    }
+    for (int i = 0; i < 2 * N; i++) {       /* 240 ms falling two-tone, the blip turned round and slower: refused */
+        double f = i < N ? 660.0 : 440.0, env = fmin(1.0, fmin(i % N, N - i % N) / (RATE * 0.01));
+        err[i] = (short)(6000 * env * sin(2 * M_PI * f * i / RATE));
     }
     for (;;) {
         if (mono_ms() > atomic_load(&timers_stale_at)) {               /* a timer Home Assistant forgot; first: a Drop In's ring continues */
@@ -3884,6 +3901,14 @@ static void *earcon_thread(void *arg)
             }
             atomic_store(&earcon_heard_until, mono_ms() + 250);         /* speaker to mic stream: 85 ms, and the room's tail */
             atomic_store(&earcon_sounding, 0);
+        }
+        if (atomic_exchange(&error_pending, 0)) {      /* a spoken command refused (spotify.c): at the sounds' volume */
+            short *quiet = scaled(err, 2 * N, atomic_load(&sounds_q16));
+            atomic_store(&earcon_sounding, 1); sound_start();
+            fprintf(stderr, "sound: refused\n");
+            play_earcon(quiet ? quiet : err, 2 * N, RATE);
+            sound_over(); free(quiet);
+            atomic_store(&earcon_heard_until, mono_ms() + 250); atomic_store(&earcon_sounding, 0);
         }
         { int r = atomic_load(&call_ring); const short *pcm; size_t n; unsigned rate;     /* a call rings: cut off when answered */
           if (r >= 0 && mono_ms() >= atomic_load(&call_ring_at) && sound_get((enum sound)r, &pcm, &n, &rate)) {
@@ -5361,6 +5386,7 @@ int main(int argc, char **argv)
 
     a2dp_music_join();                                  /* first in the table: the button's order (core.h) */
     if (core_sendspin_port) sendspin_start(core_sendspin_port);
+    spotify_start();                    /* runs the speaker while the setting is on (spotify.c) */
     web_note_load();                    /* before Bluetooth: its name may be the note (bluetooth_note_name, web_bluetooth_name) */
     if (use_bt) a2dp_start(NULL);
     fake_source_start();                                /* (the tests' stand-in, HASSMIC_FAKE_SOURCE) */

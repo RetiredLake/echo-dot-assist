@@ -293,6 +293,11 @@ const HELP = {
   light_band: { help: 'The Echo Show has no light ring: it shows the ring\'s lights as a band along the bottom of the screen, as Alexa did. That is listening, thinking, mic off, calls, volume, timers and Home Assistant\'s "Light ring". This many pixels at the bottom are kept for it, so an app on the screen never has the band over it. 0 gives the whole screen to the apps and shows no band. Default 10, stock\'s line.' },
   bluetooth_announcements: { help: 'Says "Connected to …" and "Disconnected from …" when a phone connects or leaves, in your voice assistant\'s voice, after the chime. Only the words: the chimes are sounds of their own ("Bluetooth connected" and "Bluetooth disconnected" under Sounds), so switching this off keeps them, and they can be off with the words on. Home Assistant speaks the words, and only once "Allow the device to perform Home Assistant actions" is ticked in this Echo\'s ESPHome options (Settings → Devices & services → ESPHome → the Echo → Configure); without it there is the chime only.' },
   bluetooth_announcement_language: { help: 'The language of those sentences. Home Assistant does not tell the Echo which language your voice assistant speaks, so pick the one that matches its voice.' },
+  spotify: { help: 'The Echo as a Spotify Connect speaker, as Alexa had it: open Spotify on a phone or computer in the same network, tap the device icon and pick this Echo. The first time logs it in with your account (Spotify Premium is needed: Spotify lets no other account play on speakers); the login is kept on the Echo, so "Spiel Spotify" works afterwards without the app. Your password never reaches the Echo, only a key for this speaker that the app hands it. The music plays on the Echo\'s music volume, ducks under the assistant like Music Assistant\'s, and the action button pauses it. Whoever starts something last plays: Spotify pauses Music Assistant and Bluetooth, and they pause Spotify.' },
+  spotify_voice: { parent: 'spotify', help: 'Sentences with "Spotify" in them go to Spotify instead of Home Assistant: "Spiel Spotify" (what you played last, here or anywhere, else your liked songs), "Spiel meine Lieblingssongs auf Spotify", "Spiel Queen auf Spotify", "Spiel die Playlist Chillout auf Spotify", "Spiel das Album Thriller auf Spotify", "Spiel Musik von Adele auf Spotify", the same in English ("Play Queen on Spotify"). While Spotify plays here, "Nächstes Lied", "Vorheriges Lied" and "Pause" are its too. The music starting is the answer; a falling two-tone means it could not (not logged in, nothing found): the card says why. Searches use Spotify\'s web API, which Spotify may limit for speakers like this one.' },
+  spotify_engine: { parent: 'spotify', help: 'Which program plays Spotify on the Echo. Soloist is Spotify\'s own client for speakers like this one: it plays for every Premium account, and needs a "Soloist API key" (below), which you make once in the Spotify for Developers dashboard (developer.spotify.com, signed in with your Premium account). The Echo downloads Soloist from Spotify itself and keeps it up to date (Spotify does not allow passing it on). librespot is the open-source client the Echo had first: no key needed, but Spotify refuses some accounts every song through it (newer ones, Duo among them), and then nothing plays. Changing it starts the speaker again; pick the Echo once more in the Spotify app.' },
+  spotify_bitrate: { parent: 'spotify', help: 'Spotify\'s Ogg Vorbis quality. 320 kbit/s sounds best and uses about 145 MB an hour; 96 kbit/s suits a weak Wi-Fi. The speaker starts again when you change it.' },
+  spotify_normalise: { parent: 'spotify', help: 'Plays every track at about the same loudness, as the Spotify app\'s "Normalise volume". The speaker starts again when you change it.' },
   sendspin_unpaired: { help: 'Lets any Music Assistant server on the network play here without pairing. Off: only a server given this Echo\'s "Sendspin pairing token" (a diagnostic entity in Home Assistant) may play.' },
   https_verify: { help: 'Whether the Echo checks the certificate of a Home Assistant that serves HTTPS itself. Home Assistant then gives the Echo https:// addresses for its spoken replies and announcements, usually its external URL. On (the default): the Echo plays them only from a server whose certificate a known authority signed for that very name, as a browser would. A self-signed certificate, or one that does not name the address Home Assistant gives out, is refused: replies stay silent and the log says why. Off: any certificate is taken, so someone on your network could pass the Echo audio of their own instead of Home Assistant\'s. The same goes for a Music Assistant given as https:// or wss:// (Music, Music Assistant on the screen). Media from the address set under Home Assistant media is always checked against its own CA. Plain http:// addresses are not affected.' },
   log_words: { help: "Whether the log keeps what was said to the Echo and what it answered, and the other words and names people give (timers, Wi-Fi networks, Bluetooth devices, light ring designs, the addresses of what it plays). Off (the default): such a line says only how long the text was, \"transcript: (23 characters, not logged)\", so you can still see when the Echo was spoken to, but not what was said. The log stays on the Echo for days, across restarts. On: written whole, which helps when a request is understood wrong. Lines with the same words that a part's detail adds (below) follow this switch as well. In the settings file: a choice for the household." },
@@ -557,6 +562,11 @@ const SUB = {
   bluetooth_announcements: 'Says when a phone connects or leaves; the chimes are under Sounds',
   bluetooth_announcement_language: 'The language of those sentences',
   sendspin_unpaired: 'Any Music Assistant server may play here',
+  spotify: 'The Echo as a speaker in the Spotify app',
+  spotify_voice: '"Spiel Spotify", "Spiel Queen auf Spotify"',
+  spotify_engine: 'Spotify\'s own Soloist, or librespot',
+  spotify_bitrate: 'librespot only: higher sounds better, lower needs less Wi-Fi',
+  spotify_normalise: 'librespot only: every track at about the same loudness',
   https_verify: 'Checks the certificate of an HTTPS Home Assistant',
   wifi_roaming: 'Moves to a stronger access point of your network',
   log_words: "What was said and answered, and names people gave",
@@ -635,6 +645,8 @@ const CHOICE_NAMES = {
   zigbee_role: { coordinator: 'Coordinator', router: 'Router', remote: 'Remote radio' },
   radio_program: { ours: 'Ours (Thread 1.4)', amazon: 'Amazon\'s' },
   music_on_screen: { off: 'Off', face: 'In place of the face', home: 'In place of the home app too' },
+  spotify_bitrate: { 96: '96 kbit/s', 160: '160 kbit/s', 320: '320 kbit/s' },
+  spotify_engine: { soloist: 'Soloist (Spotify\'s own)', librespot: 'librespot' },
   timer_sound: { beep: 'Beep', timer: 'Alexa timer', alarm: 'Alexa alarm', custom: 'Your own' },
   end_of_request: { off: 'Off', relaxed: 'Relaxed', normal: 'Normal', aggressive: 'Aggressive' },
   bluetooth_announcement_language: { en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', it: 'Italiano', pt: 'Português', nl: 'Nederlands',
@@ -855,6 +867,7 @@ async function load() {
   }
   $('app').classList.remove('hidden');            // before render(): a hidden page has no widths to place cards by, nothing to scroll to
   render();
+  if (state.settings.some((s) => s.name === 'spotify')) getSpotify().catch(() => {});
   if (mwwBox) getMww().catch(() => {});                                  // the engine and its models, as Home Assistant may have picked
   if (clipBox && !clipBusy) getClips().catch(() => {});                  // new clips, and outcomes Home Assistant told since
   if (plgBox && plgShown()) getPlugins().catch(() => {});      // plugins.js
@@ -1453,11 +1466,12 @@ const PAGE_BUILD = {
   },
   media: (el, list) => {
     const parent = (k) => (HELP[k.name] || {}).parent, plain = list.filter((x) => !x.feature && !parent(x));
+    const spot = list.filter((x) => x.name === 'spotify' || parent(x) === 'spotify');
     const own = ['bluetooth_note_name', 'bluetooth_reconnect'];       // cards of their own, below
-    const music = plain.filter((x) => x.group === 'Music'), bt = plain.filter((x) => x.group !== 'Music' && !own.includes(x.name));
+    const music = plain.filter((x) => x.group === 'Music' && !spot.includes(x)), bt = plain.filter((x) => x.group !== 'Music' && !own.includes(x.name));
     const btName = plain.find((x) => x.name === 'bluetooth_note_name'), btBack = plain.find((x) => x.name === 'bluetooth_reconnect');
     const api = state.mass ? h('div', { id: 'mass' }, massRow()) : null;     // models with a screen: its music pages
-    el.append(flow([music.length || api ? titled('Music Assistant', api, music.map(settingRow)) : null, bt.length ? titled('Announcements', bt.map(settingRow)) : null,
+    el.append(flow([music.length || api ? titled('Music Assistant', api, music.map(settingRow)) : null, spot.length ? spotifyCard(spot) : null, bt.length ? titled('Announcements', bt.map(settingRow)) : null,
       btBack ? titled('Connections', settingRow(btBack)) : null,
       btName ? titled('Bluetooth discovery', settingRow(btName)) : null,
       ...list.filter((x) => x.feature).map((s) => featureCard(s, list.filter((k) => parent(k) === s.name)))].filter(Boolean)));
@@ -1650,6 +1664,7 @@ const FINDABLE = [
   ['Network address', 'system', 'address', 'static fixed ip address dhcp subnet mask gateway router dns'],
   ['Clock', 'system', 'clock', 'time date 1970 ntp set certificate'],
   ['Time server', 'system', 'time-server', 'ntp sntp clock time server pool.ntp.org router'],
+  ['Spotify account', 'media', 'spotify-account', 'spotify login logout connect speaker name rename try command', () => !!state.spotify],
   ['Music Assistant on the screen', 'media', 'mass', 'token library browse queue speakers groups api', () => !!state.mass],
   ['Home app', 'screen', 'home-app', 'kiosk satellite face launcher start screen'],
   ['Settings file', 'system', 'settings-file', 'export import backup preset'],
@@ -3531,6 +3546,130 @@ function infoRow(title, sub, help, ctl, extra, val) {
   return h('div', { class: 'row info' },
     h('div', { class: 'row-t' }, h('div', { class: 'row-label' }, h('span', {}, title), more ? more.btn : null), val || null, h('p', { class: 'help' }, sub)),
     h('div', { class: 'ctl btns' }, ctl), more ? more.panel : null, extra || null);
+}
+
+// ---------------------------------------------------------------- Spotify Connect (spotify.c, src/spotify/)
+
+let spotCtl = null;
+// what came of the last spoken (or tried) command: src/spotify/src/main.rs "result"
+const SPOT_FAIL = { nologin: 'not logged in: pick the Echo once in the Spotify app', notfound: 'Spotify found nothing for it',
+  error: 'Spotify did not answer (its web API may be limiting this speaker)', notrunning: 'the speaker was not running',
+  clock: 'the Echo\'s clock is not set yet (it comes from Home Assistant)',
+  nosearch: 'searching with Soloist needs your Web API app: "Search" below',
+  webapi: 'Spotify refused the Web API app\'s Client ID and Secret: set them again under "Search"' };
+// why no session comes up (src/spotify/src/main.rs "error"); the page's words
+const SPOT_ERR = { clock: 'The Echo\'s clock is not set: it comes from Home Assistant once the Echo is connected to it',
+  nokey: 'Soloist needs your API key: "Set key…" below',
+  download: 'Soloist could not be downloaded from Spotify: does the Echo reach the internet?',
+  start: 'Soloist would not start on this Echo (its log says why)', ended: 'Soloist keeps ending (its log says why)',
+  unreachable: 'Spotify cannot be reached from the Echo: does its network let it out to the internet?',
+  refused: 'Spotify refused the login: pick the Echo in the Spotify app again (Spotify Premium is needed)' };
+function spotResult(r) {
+  if (!r) return '';
+  const [how, ...rest] = r.split(' '), what = rest.join(' ');
+  if (how === 'fail') return `Last command failed: ${SPOT_FAIL[what] || what}`;
+  if (what === 'liked') return 'Last command: your liked songs';
+  if (what === 'resumed' || what === 'playing') return 'Last command: playing on';
+  const [kind, ...name] = rest;
+  return `Last command: ${{ track: 'the song', artist: 'the artist', album: 'the album', playlist: 'the playlist' }[kind] || kind} ${name.join(' ')}`;
+}
+
+async function getSpotify() {
+  state.spotify = (await echo.call('GET', '/api/spotify')).json();
+  if (spotCtl) spotCtl.paint();
+}
+
+async function spotSend(body, ok) {
+  try { state.spotify = (await echo.call('POST', '/api/spotify', body)).json(); if (ok) toast(ok); }
+  catch (e) { toast(errText(e)); }
+  if (spotCtl) spotCtl.paint();
+}
+
+// The Spotify card: its switch, then who is logged in and what plays, the name it shows in the app, the other settings,
+// and a box to try a sentence as if it were spoken
+function spotifyCard(list) {
+  const main = list.find((s) => s.name === 'spotify'), rest = list.filter((s) => s !== main);
+  const acct = h('div', { class: 'row-val' }), acctBtns = h('span', { class: 'btns' });
+  const nameVal = h('div', { class: 'row-val' }), keyVal = h('div', { class: 'row-val' }), waVal = h('div', { class: 'row-val' });
+  const sealSend = async (cmd, v, done) => {
+    try {
+      state.spotify = (await echo.call('POST', '/api/spotify', (ctr) => {
+        const t = enc.encode(v), b = new Uint8Array(Math.ceil((t.length + 1) / 64) * 64); b.set(t);   // padded: its length stays inside
+        return `${cmd} ${hex(seal(echo.k, ctr, b))}`;
+      })).json();
+      toast(done);
+    } catch (e) { toast(errText(e)); }
+    if (spotCtl) spotCtl.paint();
+  };
+  const waRow = infoRow('Search', 'Your own Web API app, for "Spiel Queen auf Spotify"',
+    'Soloist cannot search, so the Echo asks Spotify\'s Web API with an app of yours: in the Spotify for Developers dashboard (developer.spotify.com) create an app (any name, redirect URI e.g. http://127.0.0.1/, "Web API" ticked) and copy its Client ID and Client secret here. They are sent sealed for this Echo and kept on it; the page never shows them again. The search finds public music; your own private playlists it does not see.',
+    h('span', { class: 'btns' }, h('button', { onclick: async () => {
+      const re = /^[A-Za-z0-9]{16,100}$/, chk = (x) => re.test(x.trim()) ? null : 'That does not look like one (letters and digits)';
+      const id = await ask({ title: 'Web API app: Client ID', ok: 'Next', check: chk,
+        body: ['Your app in the Spotify for Developers dashboard, "Basic Information": the Client ID.'], input: { label: 'Client ID', value: '', max: 100 } });
+      if (id === null) return;
+      const secret = await ask({ title: 'Web API app: Client secret', ok: 'Save', check: chk,
+        body: ['The same app\'s Client secret ("View client secret"). The speaker starts again with it.'], input: { label: 'Client secret', value: '', max: 100 } });
+      if (secret === null) return;
+      sealSend('webapi', `${id.trim()} ${secret.trim()}`, 'Saved: searches go through your app');
+    } }, 'Set app…')), null, waVal);
+  const keyRow = infoRow('Soloist API key', 'Lets Soloist play on this Echo', 'In the Spotify for Developers dashboard (developer.spotify.com, signed in with your Premium account), "Soloist API Key": make one and paste it here. It is sent sealed for this Echo and kept on it; the page never shows it again.',
+    h('span', { class: 'btns' }, h('button', { onclick: async () => {
+      const v = await ask({ title: 'Soloist API key', ok: 'Save', check: (x) => /^[\x21-\x7e]{8,200}$/.test(x) ? null : 'That does not look like a key',
+        body: ['Paste the key from the Spotify for Developers dashboard ("Soloist API Key"). The speaker starts again with it.'], input: { label: 'API key', value: '', max: 200 } });
+      if (v === null) return;
+      try {
+        state.spotify = (await echo.call('POST', '/api/spotify', (ctr) => {
+          const t = enc.encode(v), b = new Uint8Array(Math.ceil((t.length + 1) / 64) * 64); b.set(t);   // padded: its length stays inside
+          return `key ${hex(seal(echo.k, ctr, b))}`;
+        })).json();
+        toast('Saved: Soloist starts with it');
+      } catch (e) { toast(errText(e)); }
+      if (spotCtl) spotCtl.paint();
+    } }, 'Set key…')), null, keyVal);
+  const tryIn = h('input', { type: 'text', id: 'spotify-try', placeholder: 'Spiel Queen auf Spotify' });
+  const tried = h('p', { class: 'help' });
+  const extra = h('div', { class: 'spot-extra' },
+    keyRow, waRow,
+    h('div', { id: 'spotify-account' }, infoRow('Account', 'Who the speaker plays for, and what plays',
+      'Open Spotify on a phone or computer in the same network as the Echo, tap the device icon (Spotify Connect) and pick this Echo by the name below: that logs it in with the account the app uses. Another account can take it over the same way. Log out forgets the login on the Echo; the Spotify app then shows it as a speaker to pick again.',
+      acctBtns, null, acct)),
+    infoRow('Name in the Spotify app', 'How the speaker is listed in Spotify Connect', 'Empty: the Echo\'s own name. The speaker starts again with the new name; the app keeps knowing it as the same device.',
+      h('button', { onclick: async () => {
+        const sp = state.spotify || {};
+        const v = await ask({ title: 'Name in the Spotify app', ok: 'Save', check: (x) => /[<>&]/.test(x) ? 'Without < > &' : null,
+          body: ['How this Echo is listed when you pick a speaker in Spotify. The speaker starts again with it.'],
+          input: { label: `Name (empty: ${sp.default_name || 'the Echo\'s'})`, value: sp.name || '', max: 79 } });
+        if (v !== null) spotSend(`name ${v.trim()}`.trim(), 'Saved: the speaker starts again with that name');
+      } }, 'Rename…'), null, nameVal),
+    ...rest.map(settingRow),
+    infoRow('Try a command', 'Type a sentence as you would say it', 'Takes the sentence as if speech-to-text had written it after the wake word: it plays on Spotify, or the page says Home Assistant would get it.',
+      null, h('div', { class: 'field' }, h('label', { for: 'spotify-try' }, 'Sentence'), h('div', { class: 'btns' }, tryIn, h('button', { onclick: async () => {
+        const t = tryIn.value.trim(); if (!t) return;
+        try {
+          const r = (await echo.call('POST', '/api/spotify', `say ${t}`)).json();
+          if (r.said === false) tried.textContent = 'Not a Spotify command: Home Assistant would answer it.';
+          else { state.spotify = r; tried.textContent = 'Sent to Spotify.'; setTimeout(() => getSpotify().catch(() => {}), 2500); }
+        } catch (e) { toast(errText(e)); }
+        if (spotCtl) spotCtl.paint();
+      } }, 'Try')), tried)));
+  spotCtl = { paint: () => {
+    const sp = state.spotify || {}, on = settingValue('spotify');
+    extra.classList.toggle('hidden', !on);
+    const what = !sp.present ? 'Not in this build' : !sp.running ? (sp.error ? `Not running (${sp.error})` : 'Starting…') : sp.logged_in ? `Logged in as ${sp.user}` : 'Not logged in';
+    const sub = [sp.running && sp.error ? SPOT_ERR[sp.error] || sp.error : null, sp.playing && sp.title ? `Playing ${sp.artist ? sp.artist + ' – ' : ''}${sp.title}` : null,
+      sp.running && !sp.logged_in ? `pick "${sp.name || sp.default_name}" in the Spotify app` : null, spotResult(sp.result)].filter(Boolean);
+    acct.replaceChildren(what, h('span', { class: 'row-val-sub' }, sub.join(' · ')));
+    acctBtns.replaceChildren(...[sp.logged_in ? h('button', { onclick: () => spotSend('logout', 'Logged out of Spotify') }, 'Log out') : null].filter(Boolean));
+    nameVal.replaceChildren(sp.name || sp.default_name || '');
+    keyRow.classList.toggle('hidden', sp.engine !== 'soloist');
+    keyVal.replaceChildren(sp.has_key ? 'Set' : 'Not set yet');
+    waRow.classList.toggle('hidden', sp.engine !== 'soloist');
+    waVal.replaceChildren(sp.has_webapi ? 'Set' : 'Not set: searching by voice is off');
+  } };
+  const card = titled('Spotify', main ? settingRow(main) : null, extra);
+  spotCtl.paint();
+  return card;
 }
 
 // ---------------------------------------------------------------- Music Assistant's API (mass.c: the screen's music pages)

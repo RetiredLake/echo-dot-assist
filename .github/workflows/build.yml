@@ -163,6 +163,25 @@ jobs:
         if: matrix.ksrc && steps.kernel.outputs.cache-hit != 'true'
         run: make -s kernel-tools DEVICE=${{ matrix.device }} STUBS=1
 
+      # Spotify Connect's speaker (device.mk SPOTIFY: donut, biscuit) is Rust: src/spotify/rust-toolchain.toml names the
+      # toolchain, which rustup (on the runner) installs on first use; the crates are pinned by Cargo.lock
+      - name: Cargo cache
+        if: ${{ !env.ACT && (matrix.device == 'donut' || matrix.device == 'biscuit') }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            build/cargo
+          key: cargo-${{ matrix.device }}-${{ hashFiles('src/spotify/Cargo.lock', 'src/spotify/rust-toolchain.toml') }}
+      # Spotify Soloist's runtime (device.mk SOLOIST): glibc for 32-bit ARM and a libpulse of ours built against it
+      - name: Soloist runtime tools
+        run: |
+          grep -q '^SOLOIST' devices/${{ matrix.device }}/device.mk || exit 0
+          # libc6-dev-armhf-cross: armhf's own headers; only recommended by the cross gcc, and without them it takes the
+          # runner's /usr/include (bits/wordsize.h missing)
+          # Acquire::Retries: one build job lost every fetch from security.ubuntu.com to timeouts (2026-11-19)
+          sudo apt-get update && sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends gcc-arm-linux-gnueabihf libc6-armhf-cross libc6-dev-armhf-cross libatomic1-armhf-cross libgcc-s1-armhf-cross libpulse-dev
       # The radio's programs where the model has one (device.mk THREAD := 1, the Echo 4): our Thread border router twice
       # and ot-ctl (scripts/otbr-build.sh), our RCP (scripts/gprcp-build.sh).  Most of that model's build (4 minutes of
       # 5, 2026-12-29), and nothing in them changes from commit to commit, so the finished programs are kept, keyed on
@@ -222,6 +241,9 @@ jobs:
       - name: Build
         run: |
           make -j"$(nproc)" DEVICE=${{ matrix.device }} STUBS=1 RELEASE=1 all build/otatool-host
+          # a model with the speaker must not lose it from its bundle
+          spot=$(sed -n 's/^SPOTIFY *:= *//p' devices/${{ matrix.device }}/device.mk)
+          [ -z "$spot" ] || [ -f build/${{ matrix.device }}/hassmic-spotify ] || { echo "::error::hassmic-spotify not built"; exit 1; }
           [ "$(make -s version RELEASE=1)" = "${{ needs.version.outputs.version }}" ]
           # make leaves Wi-Fi motion's module out with a note when it cannot build it: a bundle must not lose it that way
           kmod=$(sed -n 's/^KMOD *:= *//p' devices/${{ matrix.device }}/device.mk)
@@ -282,6 +304,11 @@ jobs:
             build/${{ matrix.device }}/ot-ctl
             build/${{ matrix.device }}/zigbeed
             build/${{ matrix.device }}/gprcp
+            build/${{ matrix.device }}/hassmic-spotify
+            build/${{ matrix.device }}/libpulse.so.0
+            build/${{ matrix.device }}/ld-linux-armhf.so.3
+            build/${{ matrix.device }}/lib*.so.[0-9]
+            build/${{ matrix.device }}/ca-certificates.crt
           if-no-files-found: error
 
   # The tests: one runner gets their environment ready (packages, the PC builds), the shards take it from there and run
@@ -351,11 +378,22 @@ jobs:
       # The release job asks again right before it publishes (main and release run at once)
       - name: Plugin protocol against every release
         run: python3 tools/mkplugmsg.py --released && python3 tools/mkplugmsg.py --check
+      # the Spotify speaker's PC build (tests/fake_ha_spotify.py): Rust as src/spotify/rust-toolchain.toml pins it, which
+      # the runner's rustup installs on first use; the crates are pinned by Cargo.lock
+      - name: Cargo cache
+        if: ${{ !env.ACT }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            build/cargo-host
+          key: cargo-host-${{ hashFiles('src/spotify/Cargo.lock', 'src/spotify/rust-toolchain.toml') }}
       - name: Build
         run: make -j"$(nproc)" host-tests     # make host without the ARM build for qemu (no NDK, no firmware here)
       - name: Hand on
         run: |
-          tar -czf tests-env.tar.gz build ci-root
+          tar -czf tests-env.tar.gz --exclude=build/cargo-host build ci-root     # (cargo's own files: hundreds of MB, no test reads them)
           ls -l tests-env.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
@@ -451,6 +489,9 @@ jobs:
         run: uv sync --locked
       - name: User namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: PulseAudio's headers       # unit-hmpulse builds Soloist's libpulse against them
+        timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends libpulse-dev
       - name: Tests
         run: .venv/bin/python tests/run.py --strict --unit ${{ matrix.half }}/2 unit
       - name: Test logs
