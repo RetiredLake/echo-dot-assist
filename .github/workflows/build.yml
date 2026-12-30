@@ -493,6 +493,19 @@ jobs:
       - name: PulseAudio's headers       # unit-hmpulse builds Soloist's libpulse against them
         timeout-minutes: 5
         run: sudo apt-get update && sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends libpulse-dev
+      # tests/run.py runs every test without a network: what unit-spotify_rs needs from it (Rust, the crates) comes here
+      - name: Cargo cache
+        if: ${{ !env.ACT }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            build/cargo-host
+          key: cargo-host-${{ hashFiles('src/spotify/Cargo.lock', 'src/spotify/rust-toolchain.toml') }}
+      - name: Spotify speaker's tests, built
+        timeout-minutes: 10
+        run: cd src/spotify && cargo test -q --locked --no-run --target-dir "$GITHUB_WORKSPACE/build/cargo-host"
       - name: Tests
         run: .venv/bin/python tests/run.py --strict --unit ${{ matrix.half }}/2 unit
       - name: Test logs
