@@ -293,8 +293,8 @@ const HELP = {
   light_band: { help: 'The Echo Show has no light ring: it shows the ring\'s lights as a band along the bottom of the screen, as Alexa did. That is listening, thinking, mic off, calls, volume, timers and Home Assistant\'s "Light ring". This many pixels at the bottom are kept for it, so an app on the screen never has the band over it. 0 gives the whole screen to the apps and shows no band. Default 10, stock\'s line.' },
   bluetooth_announcements: { help: 'Says "Connected to …" and "Disconnected from …" when a phone connects or leaves, in your voice assistant\'s voice, after the chime. Only the words: the chimes are sounds of their own ("Bluetooth connected" and "Bluetooth disconnected" under Sounds), so switching this off keeps them, and they can be off with the words on. Home Assistant speaks the words, and only once "Allow the device to perform Home Assistant actions" is ticked in this Echo\'s ESPHome options (Settings → Devices & services → ESPHome → the Echo → Configure); without it there is the chime only.' },
   bluetooth_announcement_language: { help: 'The language of those sentences. Home Assistant does not tell the Echo which language your voice assistant speaks, so pick the one that matches its voice.' },
-  spotify: { help: 'The Echo as a Spotify Connect speaker, as Alexa had it: open Spotify on a phone or computer in the same network, tap the device icon and pick this Echo. The first time logs it in with your account (Spotify Premium is needed: Spotify lets no other account play on speakers); the login is kept on the Echo, so "Spiel Spotify" works afterwards without the app. Your password never reaches the Echo, only a key for this speaker that the app hands it. The music plays on the Echo\'s music volume, ducks under the assistant like Music Assistant\'s, and the action button pauses it. Whoever starts something last plays: Spotify pauses Music Assistant and Bluetooth, and they pause Spotify.' },
-  spotify_voice: { parent: 'spotify', help: 'Sentences with "Spotify" in them go to Spotify instead of Home Assistant: "Spiel Spotify" (what you played last, here or anywhere, else your liked songs), "Spiel meine Lieblingssongs auf Spotify", "Spiel Queen auf Spotify", "Spiel die Playlist Chillout auf Spotify", "Spiel das Album Thriller auf Spotify", "Spiel Musik von Adele auf Spotify", the same in English ("Play Queen on Spotify"). While Spotify plays here, "Nächstes Lied", "Vorheriges Lied" and "Pause" are its too. The music starting is the answer; a falling two-tone means it could not (not logged in, nothing found): the card says why. Searches use Spotify\'s web API, which Spotify may limit for speakers like this one.' },
+  spotify: { help: 'The Echo as a Spotify Connect speaker, as Alexa had it: open Spotify on a phone or computer in the same network, tap the device icon and pick this Echo. The first time logs it in with your account (Spotify Premium is needed: Spotify lets no other account play on speakers); the login is kept on the Echo, so "Play Spotify" works afterwards without the app. Your password never reaches the Echo, only a key for this speaker that the app hands it. The music plays on the Echo\'s music volume, ducks under the assistant like Music Assistant\'s, and the action button pauses it. Whoever starts something last plays: Spotify pauses Music Assistant and Bluetooth, and they pause Spotify.' },
+  spotify_voice: { parent: 'spotify', help: 'Sentences with "Spotify" in them go to Spotify instead of Home Assistant: "Play Spotify" (what you played last, here or anywhere, else your liked songs), "Play my liked songs on Spotify", "Play Queen on Spotify", "Play the playlist Chillout on Spotify", "Play the album Thriller on Spotify", "Play music by Adele on Spotify", the same in German ("Spiel Queen auf Spotify"). While Spotify plays here, "Next song", "Previous song" and "Pause" are its too. The music starting is the answer; a falling two-tone means it could not (not logged in, nothing found): the card says why. Searches use Spotify\'s web API, which Spotify may limit for speakers like this one.' },
   spotify_engine: { parent: 'spotify', help: 'Which program plays Spotify on the Echo. Soloist is Spotify\'s own client for speakers like this one: it plays for every Premium account, and needs a "Soloist API key" (below), which you make once in the Spotify for Developers dashboard (developer.spotify.com, signed in with your Premium account). The Echo downloads Soloist from Spotify itself and keeps it up to date (Spotify does not allow passing it on). librespot is the open-source client the Echo had first: no key needed, but Spotify refuses some accounts every song through it (newer ones, Duo among them), and then nothing plays. Changing it starts the speaker again; pick the Echo once more in the Spotify app.' },
   spotify_bitrate: { parent: 'spotify', help: 'Spotify\'s Ogg Vorbis quality. 320 kbit/s sounds best and uses about 145 MB an hour; 96 kbit/s suits a weak Wi-Fi. The speaker starts again when you change it.' },
   spotify_normalise: { parent: 'spotify', help: 'Plays every track at about the same loudness, as the Spotify app\'s "Normalise volume". The speaker starts again when you change it.' },
@@ -563,7 +563,7 @@ const SUB = {
   bluetooth_announcement_language: 'The language of those sentences',
   sendspin_unpaired: 'Any Music Assistant server may play here',
   spotify: 'The Echo as a speaker in the Spotify app',
-  spotify_voice: '"Spiel Spotify", "Spiel Queen auf Spotify"',
+  spotify_voice: '"Play Spotify", "Play Queen on Spotify"',
   spotify_engine: 'Spotify\'s own Soloist, or librespot',
   spotify_bitrate: 'librespot only: higher sounds better, lower needs less Wi-Fi',
   spotify_normalise: 'librespot only: every track at about the same loudness',
@@ -3601,7 +3601,7 @@ function spotifyCard(list) {
     } catch (e) { toast(errText(e)); }
     if (spotCtl) spotCtl.paint();
   };
-  const waRow = infoRow('Search', 'Your own Web API app, for "Spiel Queen auf Spotify"',
+  const waRow = infoRow('Search', 'Your own Web API app, for "Play Queen on Spotify"',
     'Soloist cannot search, so the Echo asks Spotify\'s Web API with an app of yours: in the Spotify for Developers dashboard (developer.spotify.com) create an app (any name, redirect URI e.g. http://127.0.0.1/, "Web API" ticked) and copy its Client ID and Client secret here. They are sent sealed for this Echo and kept on it; the page never shows them again. The search finds public music; your own private playlists it does not see.',
     h('span', { class: 'btns' }, h('button', { onclick: async () => {
       const re = /^[A-Za-z0-9]{16,100}$/, chk = (x) => re.test(x.trim()) ? null : 'That does not look like one (letters and digits)';
@@ -3627,7 +3627,7 @@ function spotifyCard(list) {
       } catch (e) { toast(errText(e)); }
       if (spotCtl) spotCtl.paint();
     } }, 'Set key…')), null, keyVal);
-  const tryIn = h('input', { type: 'text', id: 'spotify-try', placeholder: 'Spiel Queen auf Spotify' });
+  const tryIn = h('input', { type: 'text', id: 'spotify-try', placeholder: 'Play Queen on Spotify' });
   const tried = h('p', { class: 'help' });
   const extra = h('div', { class: 'spot-extra' },
     keyRow, waRow,
